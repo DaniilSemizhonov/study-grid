@@ -1,10 +1,20 @@
 "use strict";
 
-const { ItemView, Modal, Notice, Plugin, PluginSettingTab, Setting } = require("obsidian");
+const { ItemView, Modal, Notice, Plugin, PluginSettingTab } = require("obsidian");
 
 const VIEW = "study-grid";
 const MINUTE = 60_000;
 const DEFAULT_SUBJECT_COLOR = "#7c5cfa";
+const SUBJECT_COLORS = [
+  ["Красный", "#ef6461"],
+  ["Оранжевый", "#ffa657"],
+  ["Жёлтый", "#eac54f"],
+  ["Зелёный", "#54b878"],
+  ["Бирюзовый", "#39b8b0"],
+  ["Синий", "#5794f2"],
+  ["Фиолетовый", DEFAULT_SUBJECT_COLOR],
+  ["Розовый", "#df73ad"],
+];
 const ROLLING_PERIODS = [
   { id: "rolling", label: "Последние 365 дней", days: 365 },
   { id: "week", label: "Последние 7 дней", days: 7 },
@@ -132,6 +142,61 @@ function button(parent, label, action, cls) {
   return el;
 }
 
+function subjectColorPicker(fieldset, initialColor) {
+  const presets = fieldset.createDiv({
+    cls: "sg-color-presets", attr: { role: "group", "aria-label": "Готовые цвета" },
+  });
+  const swatches = SUBJECT_COLORS.map(([name, value]) => {
+    const swatch = button(presets, "", () => selectColor(value), "sg-color-swatch");
+    swatch.setAttribute("aria-label", name);
+    swatch.title = `${name} (${value})`;
+    swatch.style.setProperty("--sg-swatch", value);
+    return swatch;
+  });
+  const channels = fieldset.createDiv({ cls: "sg-color-channels" });
+  const sliders = ["Красный", "Зелёный", "Синий"].map(name => {
+    const label = channels.createEl("label", { text: name });
+    const slider = label.createEl("input", { attr: { type: "range", min: "0", max: "255" } });
+    slider.addEventListener("input", () => selectColor(`#${sliders.map(channel =>
+      Number(channel.value).toString(16).padStart(2, "0")).join("")}`));
+    return slider;
+  });
+  const custom = fieldset.createDiv({ cls: "sg-color-custom" });
+  const hex = custom.createEl("label", { text: "HEX" }).createEl("input", {
+    attr: {
+      type: "text", required: "", maxlength: "7", pattern: "#[0-9A-Fa-f]{6}",
+      title: "Цвет в формате #RRGGBB, например #7c5cfa", spellcheck: "false",
+    },
+  });
+  const preview = custom.createSpan({ cls: "sg-color-preview", attr: { "aria-hidden": "true" } });
+
+  function updatePreview(value) {
+    preview.style.setProperty("--sg-swatch", value);
+    sliders.forEach((slider, index) => {
+      const offset = 1 + index * 2;
+      const start = value.slice(0, offset);
+      const end = value.slice(offset + 2);
+      slider.value = parseInt(value.slice(offset, offset + 2), 16);
+      slider.style.setProperty("--sg-channel-gradient", `linear-gradient(to right, ${start}00${end}, ${start}ff${end})`);
+    });
+    swatches.forEach((swatch, index) => {
+      swatch.setAttribute("aria-pressed", String(SUBJECT_COLORS[index][1] === value));
+    });
+  }
+
+  function selectColor(value) {
+    hex.value = value;
+    updatePreview(value);
+  }
+
+  hex.addEventListener("input", () => {
+    const value = subjectColor(hex.value);
+    if (value) updatePreview(value.toLowerCase());
+  });
+  selectColor(initialColor.toLowerCase());
+  return hex;
+}
+
 class SubjectModal extends Modal {
   constructor(plugin, subject, onSaved) {
     super(plugin.app);
@@ -152,12 +217,11 @@ class SubjectModal extends Modal {
     const useColor = colorToggle.createEl("input", { attr: { type: "checkbox" } });
     colorToggle.createSpan({ text: "Использовать цвет фона таймера" });
     useColor.checked = !this.subject || Boolean(savedColor);
-    const color = form.createEl("label", { text: "Цвет предмета" }).createEl("input", {
-      attr: { type: "color" },
-    });
-    color.value = savedColor ?? DEFAULT_SUBJECT_COLOR;
-    color.disabled = !useColor.checked;
-    useColor.addEventListener("change", () => { color.disabled = !useColor.checked; });
+    const palette = form.createEl("fieldset", { cls: "sg-color-picker" });
+    palette.createEl("legend", { text: "Цвет предмета" });
+    const color = subjectColorPicker(palette, savedColor ?? DEFAULT_SUBJECT_COLOR);
+    palette.disabled = !useColor.checked;
+    useColor.addEventListener("change", () => { palette.disabled = !useColor.checked; });
 
     const actions = form.createDiv({ cls: "sg-actions" });
     actions.createEl("button", {
@@ -171,7 +235,7 @@ class SubjectModal extends Modal {
     }
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      const selectedColor = useColor.checked ? color.value : null;
+      const selectedColor = useColor.checked ? color.value.toLowerCase() : null;
       if (await this.plugin.saveSubject(input.value.trim(), this.subject?.id, selectedColor)) this.saved();
     });
     input.focus();
@@ -196,41 +260,52 @@ class StudySettings extends PluginSettingTab {
   display() {
     const { containerEl, plugin } = this;
     containerEl.empty();
-    const subjects = containerEl.createDiv();
+    const root = containerEl.createDiv({ cls: "sg-settings" });
+    const subjectSection = root.createEl("section", { cls: "sg-settings-section" });
+    const subjectHeader = subjectSection.createDiv({ cls: "sg-settings-header sg-settings-row" });
+    subjectHeader.createEl("h3", { text: "Предметы" });
+    const subjects = subjectSection.createDiv({ cls: "sg-settings-list" });
     const renderSubjects = () => {
       subjects.empty();
-      new Setting(subjects).setName("Предметы").setHeading().addButton(add => {
-        add.setButtonText("Добавить предмет").setCta()
-          .onClick(() => new SubjectModal(plugin, null, renderSubjects).open());
-      });
       for (const subject of plugin.state.subjects) {
-        const row = new Setting(subjects).setName(subject.name)
-          .setDesc(subject.archived ? "В архиве" : "")
-          .addButton(edit => edit.setButtonText("Изменить")
-            .onClick(() => new SubjectModal(plugin, subject, renderSubjects).open()));
+        const row = subjects.createDiv({ cls: "sg-settings-card sg-settings-row" });
+        const info = row.createDiv({ cls: "sg-settings-subject" });
+        const name = info.createDiv({ text: subject.name });
         const color = subjectColor(subject.color);
         if (color) {
-          const swatch = row.nameEl.createSpan({
+          const swatch = name.createSpan({
             cls: "sg-subject-swatch", attr: { title: `Цвет предмета: ${color}` },
           });
           swatch.style.backgroundColor = color;
         }
+        if (subject.archived) info.createDiv({ cls: "sg-settings-note", text: "В архиве" });
+        const edit = button(row, "Изменить", () => new SubjectModal(plugin, subject, renderSubjects).open());
+        edit.setAttribute("aria-label", `Изменить предмет «${subject.name}»`);
       }
     };
+    button(subjectHeader, "Добавить предмет", () => new SubjectModal(plugin, null, renderSubjects).open(), "mod-cta");
     renderSubjects();
 
-    new Setting(containerEl).setName("Семестры").setHeading()
-      .setDesc("Укажи даты начала и окончания включительно. Чтобы убрать семестр из меню «Активность», очисти обе даты и сохрани.");
+    const semesterSection = root.createEl("section", { cls: "sg-settings-section" });
+    const semesterHeader = semesterSection.createDiv({ cls: "sg-settings-header" });
+    semesterHeader.createEl("h3", { text: "Семестры" });
+    semesterHeader.createEl("p", {
+      cls: "sg-settings-note",
+      text: "Укажи даты начала и окончания включительно. Чтобы убрать семестр из меню «Активность», очисти обе даты и сохрани.",
+    });
     for (const { id, label } of SEMESTERS) {
       const saved = plugin.state.semesters?.[id];
-      const form = containerEl.createEl("form", { cls: "sg-semester-form" });
+      const form = semesterSection.createEl("form", { cls: "sg-settings-card sg-semester-form" });
       form.createEl("h4", { text: label });
-      const fields = form.createDiv({ cls: "sg-semester-fields" });
+      const actions = form.createDiv({ cls: "sg-semester-actions" });
+      const fields = actions.createDiv({ cls: "sg-semester-fields" });
       const start = fields.createEl("label", { text: "Начало" }).createEl("input", { attr: { type: "date" } });
       const end = fields.createEl("label", { text: "Окончание" }).createEl("input", { attr: { type: "date" } });
       start.value = saved?.start ?? "";
       end.value = saved?.end ?? "";
-      form.createEl("button", { text: "Сохранить", attr: { type: "submit" } });
+      actions.createEl("button", {
+        text: "Сохранить", attr: { type: "submit", "aria-label": `Сохранить: ${label.toLowerCase()}` },
+      });
       form.addEventListener("submit", async event => {
         event.preventDefault();
         if (await plugin.saveSemester(id, start.value, end.value)) new Notice(`${label}: настройки сохранены.`);
