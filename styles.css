@@ -54,6 +54,7 @@
   gap: 10px;
   padding: 24px 12px;
   background: var(--background-secondary);
+  background-image: linear-gradient(var(--sg-timer-tint, transparent), var(--sg-timer-tint, transparent));
   text-align: center;
 }
 
@@ -206,15 +207,42 @@
   flex-shrink: 0;
 }
 
-.sg-form, .sg-form label {
+.sg-form,
+.sg-form label,
+.sg-semester-fields label {
   display: grid;
   gap: 8px;
+}
+
+.sg-form .sg-color-toggle {
+  display: flex;
+  align-items: center;
 }
 
 .sg-form .sg-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.sg-subject-swatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-inline-start: 0.5em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 50%;
+}
+
+.sg-semester-form {
+  padding-bottom: 16px;
+}
+
+.sg-semester-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 8px;
 }
 
 .is-mobile .study-grid {

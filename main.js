@@ -1,9 +1,19 @@
 "use strict";
 
-const { ItemView, Modal, Notice, Plugin } = require("obsidian");
+const { ItemView, Modal, Notice, Plugin, PluginSettingTab, Setting } = require("obsidian");
 
 const VIEW = "study-grid";
 const MINUTE = 60_000;
+const DEFAULT_SUBJECT_COLOR = "#7c5cfa";
+const ROLLING_PERIODS = [
+  { id: "rolling", label: "Последние 365 дней", days: 365 },
+  { id: "week", label: "Последние 7 дней", days: 7 },
+  { id: "month", label: "Последние 30 дней", days: 30 },
+];
+const SEMESTERS = [
+  { id: "autumn", label: "Осенний семестр" },
+  { id: "spring", label: "Весенний семестр" },
+];
 const LEVELS = ["Нет занятий", "Меньше 30 мин", "30–59 мин", "1–2 ч", "2 ч и больше"];
 const MONTHS = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
 const DATE_LABEL = new Intl.DateTimeFormat("ru", {
@@ -26,6 +36,22 @@ function dayKey(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function subjectColor(value) {
+  return typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : null;
+}
+
+function parseDay(value) {
+  if (typeof value !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00`);
+  return dayKey(date) === value ? date : null;
+}
+
+function semesterRange(semester) {
+  const first = parseDay(semester?.start);
+  const last = parseDay(semester?.end);
+  return first && last && first <= last ? { first, last } : null;
 }
 
 function duration(ms) {
@@ -107,10 +133,11 @@ function button(parent, label, action, cls) {
 }
 
 class SubjectModal extends Modal {
-  constructor(plugin, subject) {
+  constructor(plugin, subject, onSaved) {
     super(plugin.app);
     this.plugin = plugin;
     this.subject = subject;
+    this.onSaved = onSaved;
   }
 
   onOpen() {
@@ -120,6 +147,18 @@ class SubjectModal extends Modal {
       attr: { type: "text", maxlength: "60", required: "", placeholder: "Например, начертательная геометрия" },
     });
     input.value = this.subject?.name ?? "";
+    const savedColor = subjectColor(this.subject?.color);
+    const colorToggle = form.createEl("label", { cls: "sg-color-toggle" });
+    const useColor = colorToggle.createEl("input", { attr: { type: "checkbox" } });
+    colorToggle.createSpan({ text: "Использовать цвет фона таймера" });
+    useColor.checked = !this.subject || Boolean(savedColor);
+    const color = form.createEl("label", { text: "Цвет предмета" }).createEl("input", {
+      attr: { type: "color" },
+    });
+    color.value = savedColor ?? DEFAULT_SUBJECT_COLOR;
+    color.disabled = !useColor.checked;
+    useColor.addEventListener("change", () => { color.disabled = !useColor.checked; });
+
     const actions = form.createDiv({ cls: "sg-actions" });
     actions.createEl("button", {
       text: this.subject ? "Сохранить" : "Добавить",
@@ -127,18 +166,76 @@ class SubjectModal extends Modal {
     });
     if (this.subject) {
       button(actions, this.subject.archived ? "Вернуть из архива" : "Архивировать", async () => {
-        if (await this.plugin.setArchived(this.subject.id, !this.subject.archived)) this.close();
+        if (await this.plugin.setArchived(this.subject.id, !this.subject.archived)) this.saved();
       });
     }
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (await this.plugin.saveSubject(input.value.trim(), this.subject?.id)) this.close();
+      const selectedColor = useColor.checked ? color.value : null;
+      if (await this.plugin.saveSubject(input.value.trim(), this.subject?.id, selectedColor)) this.saved();
     });
     input.focus();
   }
 
+  saved() {
+    this.close();
+    this.onSaved();
+  }
+
   onClose() {
     this.contentEl.empty();
+  }
+}
+
+class StudySettings extends PluginSettingTab {
+  constructor(plugin) {
+    super(plugin.app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl, plugin } = this;
+    containerEl.empty();
+    const subjects = containerEl.createDiv();
+    const renderSubjects = () => {
+      subjects.empty();
+      new Setting(subjects).setName("Предметы").setHeading().addButton(add => {
+        add.setButtonText("Добавить предмет").setCta()
+          .onClick(() => new SubjectModal(plugin, null, renderSubjects).open());
+      });
+      for (const subject of plugin.state.subjects) {
+        const row = new Setting(subjects).setName(subject.name)
+          .setDesc(subject.archived ? "В архиве" : "")
+          .addButton(edit => edit.setButtonText("Изменить")
+            .onClick(() => new SubjectModal(plugin, subject, renderSubjects).open()));
+        const color = subjectColor(subject.color);
+        if (color) {
+          const swatch = row.nameEl.createSpan({
+            cls: "sg-subject-swatch", attr: { title: `Цвет предмета: ${color}` },
+          });
+          swatch.style.backgroundColor = color;
+        }
+      }
+    };
+    renderSubjects();
+
+    new Setting(containerEl).setName("Семестры").setHeading()
+      .setDesc("Укажи даты начала и окончания включительно. Чтобы убрать семестр из меню «Активность», очисти обе даты и сохрани.");
+    for (const { id, label } of SEMESTERS) {
+      const saved = plugin.state.semesters?.[id];
+      const form = containerEl.createEl("form", { cls: "sg-semester-form" });
+      form.createEl("h4", { text: label });
+      const fields = form.createDiv({ cls: "sg-semester-fields" });
+      const start = fields.createEl("label", { text: "Начало" }).createEl("input", { attr: { type: "date" } });
+      const end = fields.createEl("label", { text: "Окончание" }).createEl("input", { attr: { type: "date" } });
+      start.value = saved?.start ?? "";
+      end.value = saved?.end ?? "";
+      form.createEl("button", { text: "Сохранить", attr: { type: "submit" } });
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (await plugin.saveSemester(id, start.value, end.value)) new Notice(`${label}: настройки сохранены.`);
+      });
+    }
   }
 }
 
@@ -167,11 +264,12 @@ class StudyView extends ItemView {
     const page = root.createDiv({ cls: "sg-page" });
     const header = page.createDiv({ cls: "sg-header" });
     header.createEl("h2", { text: "Учёба" });
-    button(header, "+ Предмет", () => new SubjectModal(this.plugin).open());
 
     const timerCard = page.createDiv({ cls: "sg-card sg-timer" });
     const timer = state.timer;
-    const subjectName = state.subjects.find(subject => subject.id === timer?.subjectId)?.name;
+    const timerSubject = timer && state.subjects.find(subject => subject.id === timer.subjectId);
+    const color = subjectColor(timerSubject?.color);
+    if (color) timerCard.style.setProperty("--sg-timer-tint", `${color}33`);
     timerCard.createEl("div", {
       text: timer ? (timer.runningSince === null ? "На паузе" : "Идёт занятие") : "Таймер",
       cls: "sg-kicker",
@@ -181,7 +279,7 @@ class StudyView extends ItemView {
 
     const actions = timerCard.createDiv({ cls: "sg-actions" });
     if (timer) {
-      timerCard.createEl("p", { cls: "sg-current", text: subjectName ?? "Предмет" });
+      timerCard.createEl("p", { cls: "sg-current", text: timerSubject?.name ?? "Предмет" });
       const paused = timer.runningSince === null;
       button(actions, paused ? "Продолжить" : "Пауза", () => this.plugin.togglePause(), "mod-cta");
       button(actions, "Завершить", () => this.plugin.finish());
@@ -195,25 +293,14 @@ class StudyView extends ItemView {
         if (subjects.some(subject => subject.id === state.lastSubject)) select.value = state.lastSubject;
         button(actions, "Начать", () => this.plugin.start(select.value), "mod-cta");
       } else {
-        actions.createEl("p", { cls: "sg-muted", text: "Добавь предмет, чтобы начать занятие." });
+        actions.createEl("p", {
+          cls: "sg-muted", text: "Добавь предмет или верни его из архива в настройках Study Grid.",
+        });
       }
     }
 
     this.statsCard = page.createDiv({ cls: "sg-card sg-stats" });
     this.renderStats(scrolledTo);
-
-    if (state.subjects.length) {
-      const subjectDetails = page.createEl("details", { cls: "sg-card sg-subjects" });
-      subjectDetails.open = this.subjectsOpen ?? false;
-      subjectDetails.addEventListener("toggle", () => { this.subjectsOpen = subjectDetails.open; });
-      subjectDetails.createEl("summary", { text: "Управление предметами" });
-      for (const subject of state.subjects) {
-        const row = subjectDetails.createDiv({ cls: "sg-row" });
-        row.createSpan({ text: subject.archived ? `${subject.name} · в архиве` : subject.name });
-        const edit = button(row, "Изменить", () => new SubjectModal(this.plugin, subject).open());
-        edit.setAttribute("aria-label", `Изменить предмет «${subject.name}»`);
-      }
-    }
   }
 
   updateClock(now) {
@@ -251,14 +338,29 @@ class StudyView extends ItemView {
         for (let y = new Date(session.runningSince).getFullYear(); y <= year; y++) years.add(y);
       }
     }
-    const selectedYear = Number(this.period);
-    const first = this.period === "rolling" ? shiftDay(today, -364) : new Date(selectedYear, 0, 1);
-    const last = this.period === "rolling" ? today : new Date(selectedYear, 11, 31);
+    const periods = new Map(ROLLING_PERIODS.map(({ id, label, days }) => [
+      id, { label, first: shiftDay(today, 1 - days), last: today },
+    ]));
+    for (const { id, label } of SEMESTERS) {
+      const range = semesterRange(state.semesters?.[id]);
+      if (range) periods.set(id, { label, first: range.first, last: range.last > today ? today : range.last });
+    }
+    for (const y of [...years].sort((a, b) => b - a)) {
+      periods.set(String(y), { label: String(y), first: new Date(y, 0, 1), last: new Date(y, 11, 31) });
+    }
+    if (!periods.has(this.period)) {
+      this.period = "rolling";
+      this.selectedDay = null;
+      this.activeCell = null;
+      scrollLeft = undefined;
+    }
+    const { first, last } = periods.get(this.period);
     const lastAvailable = last > today ? today : last;
     this.renderedDay = dayKey(today);
     this.renderedMinute = Math.floor(now / MINUTE);
-    this.days = totalsByDay(state, now, first, lastAvailable);
+    this.days = first <= lastAvailable ? totalsByDay(state, now, first, lastAvailable) : new Map();
     this.cells = new Map();
+    this.scroll = null;
 
     const card = this.statsCard;
     const periodHadFocus = card.querySelector("select") === card.ownerDocument.activeElement;
@@ -266,9 +368,8 @@ class StudyView extends ItemView {
     const header = card.createDiv({ cls: "sg-header" });
     header.createEl("h3", { text: "Активность" });
     const select = header.createEl("select", { attr: { "aria-label": "Период активности" } });
-    select.createEl("option", { text: "Последние 365 дней", attr: { value: "rolling" } });
-    for (const y of [...years].sort((a, b) => b - a)) {
-      select.createEl("option", { text: String(y), attr: { value: String(y) } });
+    for (const [id, { label }] of periods) {
+      select.createEl("option", { text: label, attr: { value: id } });
     }
     select.value = this.period;
     select.addEventListener("change", () => {
@@ -283,6 +384,13 @@ class StudyView extends ItemView {
       cls: "sg-muted sg-period-total",
       text: `${duration(totalTime)} за период · дней с занятиями: ${this.days.size}`,
     });
+    if (first > today) {
+      card.createEl("p", {
+        cls: "sg-muted sg-period-total", text: `Период начнётся ${DATE_LABEL.format(first)}.`,
+      });
+      if (periodHadFocus) select.focus({ preventScroll: true });
+      return;
+    }
 
     this.scroll = card.createDiv({ cls: "sg-scroll" });
     this.scroll.setAttribute("aria-label", "Календарь занятий");
@@ -378,9 +486,10 @@ class StudyView extends ItemView {
 module.exports = class StudyGrid extends Plugin {
   async onload() {
     const saved = await this.loadData();
-    this.state = { subjects: [], sessions: [], timer: null, lastSubject: null, ...saved };
+    this.state = { subjects: [], sessions: [], timer: null, lastSubject: null, semesters: {}, ...saved };
     this.pending = Promise.resolve();
     this.registerView(VIEW, leaf => new StudyView(leaf, this));
+    this.addSettingTab(new StudySettings(this));
     this.addRibbonIcon("timer", "Открыть Study Grid", () => this.openPanel());
     this.addCommand({ id: "open", name: "Открыть учебный трекер", callback: () => this.openPanel() });
     this.addCommand({
@@ -445,24 +554,39 @@ module.exports = class StudyGrid extends Plugin {
     return pending;
   }
 
-  saveSubject(name, id) {
+  saveSubject(name, id, color) {
     if (!name || name.length > 60) {
       new Notice("Название предмета должно содержать от 1 до 60 символов.");
       return Promise.resolve(false);
     }
+    const appearance = { name, color: subjectColor(color) };
     return this.change(state => {
       if (state.subjects.some(subject => subject.id !== id && subject.name.toLowerCase() === name.toLowerCase())) {
         new Notice("Предмет с таким названием уже есть.");
         return null;
       }
       const subjects = id
-        ? state.subjects.map(subject => subject.id === id ? { ...subject, name } : subject)
+        ? state.subjects.map(subject => subject.id === id ? { ...subject, ...appearance } : subject)
         : [...state.subjects, {
           id: Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
             byte => byte.toString(16).padStart(2, "0")).join(""),
-          name, archived: false,
+          ...appearance, archived: false,
         }];
       return { ...state, subjects };
+    });
+  }
+
+  saveSemester(id, start, end) {
+    const clearing = !start && !end;
+    if (!clearing && !semesterRange({ start, end })) {
+      new Notice("Укажи обе даты. Дата окончания должна быть не раньше даты начала.");
+      return Promise.resolve(false);
+    }
+    return this.change(state => {
+      const semesters = { ...state.semesters };
+      if (clearing) delete semesters[id];
+      else semesters[id] = { start, end };
+      return { ...state, semesters };
     });
   }
 
