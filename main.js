@@ -3,6 +3,7 @@
 const { ItemView, Modal, Notice, Plugin, PluginSettingTab } = require("obsidian");
 
 const VIEW = "study-grid";
+const ICON = "graduation-cap";
 const MINUTE = 60_000;
 const DEFAULT_SUBJECT_COLOR = "#7c5cfa";
 const SUBJECT_COLORS = [
@@ -330,7 +331,7 @@ class StudyView extends ItemView {
 
   getViewType() { return VIEW; }
   getDisplayText() { return "Учёба"; }
-  getIcon() { return "timer"; }
+  getIcon() { return ICON; }
 
   async onOpen() {
     this.contentEl.addClass("study-grid");
@@ -612,7 +613,7 @@ module.exports = class StudyGrid extends Plugin {
     this.pending = Promise.resolve();
     this.registerView(VIEW, leaf => new StudyView(leaf, this));
     this.addSettingTab(new StudySettings(this));
-    this.addRibbonIcon("timer", "Открыть Study Grid", () => this.openPanel());
+    this.addRibbonIcon(ICON, "Открыть Study Grid", () => this.openPanel());
     this.addCommand({ id: "open", name: "Открыть учебный трекер", callback: () => this.openPanel() });
     this.addCommand({
       id: "pause-resume", name: "Пауза или продолжение занятия",
