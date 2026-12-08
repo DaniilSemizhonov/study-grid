@@ -1,0 +1,223 @@
+.study-grid {
+  --sg-empty: var(--background-modifier-border);
+  --sg-green-1: #aceebb;
+  --sg-green-2: #4ac26b;
+  --sg-green-3: #2da44e;
+  --sg-green-4: #116329;
+  --sg-cell-size: 13px;
+  --sg-cell-gap: 3px;
+  overflow: auto;
+  padding: clamp(12px, 3vw, 32px);
+}
+
+.theme-dark .study-grid {
+  --sg-green-1: #0e4429;
+  --sg-green-2: #006d32;
+  --sg-green-3: #26a641;
+  --sg-green-4: #39d353;
+}
+
+.study-grid .sg-page {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.study-grid .sg-header,
+.study-grid .sg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.study-grid .sg-header {
+  justify-content: space-between;
+}
+
+.study-grid :is(h2, h3, h4, p) {
+  margin: 0;
+}
+
+.study-grid .sg-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+}
+
+.study-grid .sg-timer {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  background: var(--background-secondary);
+  text-align: center;
+}
+
+.study-grid .sg-timer .sg-actions {
+  justify-content: center;
+}
+
+.study-grid .sg-kicker,
+.study-grid .sg-muted,
+.study-grid .sg-legend {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.study-grid .sg-clock {
+  font-size: clamp(36px, 7vw, 62px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.study-grid .sg-current {
+  grid-row: 3;
+  overflow-wrap: anywhere;
+}
+
+.study-grid :is(button, select, input) {
+  max-width: 100%;
+}
+
+.study-grid .sg-timer select {
+  max-width: min(230px, 56vw);
+}
+
+.study-grid .sg-period-total {
+  margin-top: 6px;
+}
+
+.study-grid .sg-scroll {
+  overflow-x: auto;
+  margin: 12px -4px 0;
+  padding: 4px 4px 8px;
+}
+
+.study-grid .sg-chart {
+  display: flex;
+  gap: var(--sg-cell-gap);
+  width: max-content;
+}
+
+.study-grid .sg-week {
+  display: grid;
+  grid-template-rows: 18px repeat(7, var(--sg-cell-size));
+  gap: var(--sg-cell-gap);
+  width: var(--sg-cell-size);
+}
+
+.study-grid .sg-weekdays {
+  position: sticky;
+  z-index: 1;
+  left: -4px;
+  width: 24px;
+  padding-left: 4px;
+  margin-left: -4px;
+  background: var(--background-primary);
+}
+
+.study-grid .sg-weekdays span,
+.study-grid .sg-month {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: var(--sg-cell-size);
+  white-space: nowrap;
+}
+
+.study-grid .sg-cell,
+.study-grid .sg-cell-placeholder {
+  box-sizing: border-box;
+  width: var(--sg-cell-size);
+  height: var(--sg-cell-size);
+}
+
+.study-grid .sg-cell {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 3px;
+  box-shadow: none;
+  background: var(--sg-level);
+}
+
+.study-grid .sg-cell:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: var(--sg-level);
+}
+
+.study-grid .sg-cell:is(:focus-visible, [aria-pressed="true"]) {
+  outline: 1px solid var(--text-normal);
+  outline-offset: 1px;
+}
+
+.study-grid .sg-level-0 { --sg-level: var(--sg-empty); }
+.study-grid .sg-level-1 { --sg-level: var(--sg-green-1); }
+.study-grid .sg-level-2 { --sg-level: var(--sg-green-2); }
+.study-grid .sg-level-3 { --sg-level: var(--sg-green-3); }
+.study-grid .sg-level-4 { --sg-level: var(--sg-green-4); }
+
+.study-grid .sg-legend {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--sg-cell-gap);
+  margin-top: 6px;
+}
+
+.study-grid .sg-legend .sg-cell:hover {
+  outline: none;
+}
+
+.study-grid .sg-day {
+  border-top: 1px solid var(--background-modifier-border);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+
+.study-grid .sg-day h4::first-letter {
+  text-transform: uppercase;
+}
+
+.study-grid .sg-day p {
+  margin-top: 6px;
+}
+
+.study-grid .sg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.study-grid .sg-row :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.study-grid .sg-row :last-child {
+  flex-shrink: 0;
+}
+
+.sg-form, .sg-form label {
+  display: grid;
+  gap: 8px;
+}
+
+.sg-form .sg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.is-mobile .study-grid {
+  --sg-cell-size: 16px;
+  --sg-cell-gap: 4px;
+}
