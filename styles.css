@@ -164,6 +164,60 @@
 .study-grid .sg-level-3 { --sg-level: var(--sg-green-3); }
 .study-grid .sg-level-4 { --sg-level: var(--sg-green-4); }
 
+.study-grid .sg-compact-calendar {
+  --sg-columns: 7;
+  display: grid;
+  grid-template-columns: repeat(var(--sg-columns), minmax(0, 1fr));
+  gap: clamp(4px, 1vw, 8px);
+  margin: 14px 0 10px;
+  text-align: center;
+}
+
+.study-grid .sg-compact-strip {
+  max-width: calc(var(--sg-columns) * 9rem);
+}
+
+.study-grid .sg-compact-calendar .sg-cell {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 5px 1px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+
+.study-grid .sg-compact-calendar .sg-cell:hover {
+  border-color: var(--text-muted);
+}
+
+.study-grid .sg-compact-caption {
+  color: var(--text-muted);
+  font-size: 0.75em;
+  line-height: 1.2;
+}
+
+.study-grid .sg-compact-number {
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.study-grid .sg-compact-month {
+  min-height: 1.2em;
+}
+
+.study-grid .sg-compact-mark {
+  width: 60%;
+  max-width: 32px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--sg-level);
+}
+
 .study-grid .sg-legend {
   display: flex;
   justify-content: flex-end;

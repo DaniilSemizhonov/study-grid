@@ -26,6 +26,12 @@ const SEMESTERS = [
 ];
 const LEVELS = ["Нет занятий", "Меньше 30 мин", "30–59 мин", "1–2 ч", "2 ч и больше"];
 const MONTHS = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const ARROW_OFFSETS = {
+  strip: { ArrowLeft: -1, ArrowRight: 1 },
+  calendar: { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 },
+  heatmap: { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 },
+};
 const DATE_LABEL = new Intl.DateTimeFormat("ru", {
   weekday: "long", day: "numeric", month: "long", year: "numeric",
 });
@@ -467,36 +473,9 @@ class StudyView extends ItemView {
       return;
     }
 
-    this.scroll = card.createDiv({ cls: "sg-scroll" });
-    this.scroll.setAttribute("aria-label", "Календарь занятий");
-    const chart = this.scroll.createDiv({ cls: "sg-chart" });
-    const weekdays = chart.createDiv({ cls: "sg-week sg-weekdays", attr: { "aria-hidden": "true" } });
-    weekdays.createSpan();
-    for (const weekday of ["Пн", "", "Ср", "", "Пт", "", ""]) weekdays.createSpan({ text: weekday });
-
     const defaultKey = dayKey(lastAvailable);
     const focusKey = this.activeCell ?? this.selectedDay ?? defaultKey;
-    for (const { label, days } of makeCalendar(first, last, today)) {
-      const column = chart.createDiv({ cls: "sg-week" });
-      column.createSpan({ text: label, cls: "sg-month" });
-      for (const date of days) {
-        if (!date) {
-          column.createSpan({ cls: "sg-cell-placeholder", attr: { "aria-hidden": "true" } });
-          continue;
-        }
-        const key = dayKey(date);
-        const ms = this.days.get(key)?.total ?? 0;
-        const description = `${DATE_LABEL.format(date)} · ${ms ? duration(ms) : "нет занятий"}`;
-        const cell = button(column, "", () => this.selectDay(key), `sg-cell sg-level-${level(ms)}`);
-        cell.title = description;
-        cell.setAttribute("aria-label", description);
-        cell.setAttribute("aria-pressed", "false");
-        cell.tabIndex = key === focusKey ? 0 : -1;
-        cell.addEventListener("focus", () => this.setActiveCell(key));
-        cell.addEventListener("keydown", event => this.moveFocus(event, date));
-        this.cells.set(key, cell);
-      }
-    }
+    this.renderCalendar(card, first, last, today);
 
     const legend = card.createDiv({ cls: "sg-legend" });
     legend.createSpan({ text: "Меньше" });
@@ -512,9 +491,77 @@ class StudyView extends ItemView {
     this.selectDay(this.selectedDay, false);
     if (restoreFocus) this.cells.get(this.activeCell)?.focus({ preventScroll: true });
     if (periodHadFocus) select.focus({ preventScroll: true });
-    const selectedCell = this.cells.get(this.selectedDay);
-    const rightEdge = selectedCell.getBoundingClientRect().right - this.scroll.getBoundingClientRect().left;
-    this.scroll.scrollLeft = scrollLeft ?? rightEdge - this.scroll.clientWidth + 8;
+    if (this.scroll) {
+      const selectedCell = this.cells.get(this.selectedDay);
+      const rightEdge = selectedCell.getBoundingClientRect().right - this.scroll.getBoundingClientRect().left;
+      this.scroll.scrollLeft = scrollLeft ?? rightEdge - this.scroll.clientWidth + 8;
+    }
+  }
+
+  renderCalendar(card, first, last, today) {
+    const weeks = makeCalendar(first, last, today);
+    if (last <= shiftDay(first, 34)) {
+      const strip = last <= shiftDay(first, 6);
+      const layout = strip ? "strip" : "calendar";
+      const chart = card.createDiv({
+        cls: `sg-compact-calendar sg-compact-${layout}`,
+        attr: { role: "group", "aria-label": "Календарь занятий" },
+      });
+      const days = weeks.flatMap(week => week.days);
+      if (strip) {
+        const dates = days.filter(Boolean);
+        chart.style.setProperty("--sg-columns", dates.length);
+        for (const date of dates) this.addCalendarDay(chart, date, layout, first);
+      } else {
+        for (const text of WEEKDAYS) {
+          chart.createSpan({ text, cls: "sg-compact-caption", attr: { "aria-hidden": "true" } });
+        }
+        for (const date of days) this.addCalendarDay(chart, date, layout, first);
+      }
+      return;
+    }
+
+    this.scroll = card.createDiv({
+      cls: "sg-scroll", attr: { role: "group", "aria-label": "Календарь занятий" },
+    });
+    const chart = this.scroll.createDiv({ cls: "sg-chart" });
+    const weekdays = chart.createDiv({ cls: "sg-week sg-weekdays", attr: { "aria-hidden": "true" } });
+    weekdays.createSpan();
+    WEEKDAYS.forEach((text, index) => weekdays.createSpan({ text: index < 5 && index % 2 === 0 ? text : "" }));
+    for (const { label, days } of weeks) {
+      const column = chart.createDiv({ cls: "sg-week" });
+      column.createSpan({ text: label, cls: "sg-month" });
+      for (const date of days) this.addCalendarDay(column, date, "heatmap");
+    }
+  }
+
+  addCalendarDay(parent, date, layout, first) {
+    if (!date) {
+      parent.createSpan({ cls: "sg-cell-placeholder", attr: { "aria-hidden": "true" } });
+      return;
+    }
+    const key = dayKey(date);
+    const ms = this.days.get(key)?.total ?? 0;
+    const description = `${DATE_LABEL.format(date)} · ${ms ? duration(ms) : "нет занятий"}`;
+    const cell = button(parent, "", () => this.selectDay(key), `sg-cell sg-level-${level(ms)}`);
+    cell.title = description;
+    cell.setAttribute("aria-label", description);
+    cell.setAttribute("aria-pressed", "false");
+    cell.tabIndex = -1;
+    cell.addEventListener("focus", () => this.setActiveCell(key));
+    cell.addEventListener("keydown", event => this.moveFocus(event, date, layout));
+    this.cells.set(key, cell);
+
+    if (layout !== "heatmap") {
+      if (layout === "strip") {
+        cell.createSpan({ text: WEEKDAYS[(date.getDay() + 6) % 7], cls: "sg-compact-caption" });
+      }
+      const day = date.getDate();
+      const showMonth = +date === +first || day === 1;
+      cell.createSpan({ text: String(day), cls: "sg-compact-number" });
+      cell.createSpan({ text: showMonth ? MONTHS[date.getMonth()] : "", cls: "sg-compact-caption sg-compact-month" });
+      cell.createSpan({ cls: "sg-compact-mark", attr: { "aria-hidden": "true" } });
+    }
   }
 
   setActiveCell(key) {
@@ -524,8 +571,8 @@ class StudyView extends ItemView {
     this.activeCell = key;
   }
 
-  moveFocus(event, date) {
-    const offsets = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 };
+  moveFocus(event, date, layout) {
+    const offsets = ARROW_OFFSETS[layout];
     if (!Object.hasOwn(offsets, event.key)) return;
     event.preventDefault();
     const key = dayKey(shiftDay(date, offsets[event.key]));
